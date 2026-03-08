@@ -1,0 +1,40 @@
+# Используем PHP 8.4 (как самую актуальную на данный момент)
+FROM php:8.4-apache
+
+# Устанавливаем системные зависимости
+RUN apt-get update && apt-get install -y \
+      libpq-dev \
+      libpng-dev \
+      libzip-dev \
+      zip unzip \
+      git \
+      && docker-php-ext-install pdo_mysql bcmath gd zip \
+      # Включаем OPcache для ускорения загрузки PHP
+      && docker-php-ext-install opcache \
+      && a2enmod rewrite \
+      && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+# Настройка OPcache (убирает задержку компиляции скриптов)
+RUN { \
+    echo 'opcache.memory_consumption=128'; \
+    echo 'opcache.interned_strings_buffer=8'; \
+    echo 'opcache.max_accelerated_files=4000'; \
+    echo 'opcache.revalidate_freq=2'; \
+    echo 'opcache.fast_shutdown=1'; \
+    echo 'opcache.enable_cli=1'; \
+} > /usr/local/etc/php/conf.d/opcache-recommended.ini
+
+# Установка Composer
+ENV COMPOSER_ALLOW_SUPERUSER=1
+COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
+
+# Копируем конфиг Apache
+COPY ./_docker/apache/apache-config.conf /etc/apache2/sites-available/000-default.conf
+
+WORKDIR /var/www/html
+
+# Копируем проект
+COPY . .
+
+# Оптимизация прав (важно для скорости записи логов и кэша)
+RUN chown -R www-data:www-data storage bootstrap/cache
